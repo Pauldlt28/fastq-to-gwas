@@ -1,0 +1,21 @@
+# Datos y resultados pesados (no subir a GitHub)
+data/raw/
+data/reference/
+data/phenotypes/
+data/published_variants/
+data/metadata/ena_runs.tsv
+results/
+logs/
+.snakemake/
+*.fastq.gz
+*.bam
+*.bai
+*.vcf.gz
+*.vcf.gz.csi
+*.vcf.gz.tbi
+*.pgen
+*.bed
+__pycache__/
+# Lo que SÍ se versiona para el README
+!docs/
+.test/

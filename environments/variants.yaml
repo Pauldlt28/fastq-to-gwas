@@ -1,0 +1,5 @@
+name: f2g-variants
+channels: [conda-forge, bioconda]
+dependencies:
+  - bcftools=1.19
+  - htslib=1.19

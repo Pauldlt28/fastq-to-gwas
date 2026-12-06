@@ -1,0 +1,2 @@
+canonical_id	phenotype_id	run_accession	published_vcf_id	n_runs	ploidy	has_phenotype
+Strain_A	A	ERR001	A	1	2	True

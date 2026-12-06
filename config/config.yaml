@@ -1,0 +1,107 @@
+# =====================================================================
+#  From FASTQ to GWAS — configuración del pipeline (Snakemake)
+# =====================================================================
+
+# --- Manifiestos de muestras -------------------------------------------
+# samples.tsv: una fila por corrida (run) de secuenciación que se procesará
+#              desde FASTQ. Se genera con `snakemake prepare_samples` y se
+#              revisa/copia manualmente a config/ (ver README).
+# sample_id_mapping.tsv: correspondencia de identificadores para TODAS las
+#              cepas (canonical_id, phenotype_id, run_accession, published_vcf_id).
+samples: config/samples.tsv
+sample_id_mapping: config/sample_id_mapping.tsv
+
+threads: 4
+
+# --- Fuentes de datos -------------------------------------------------
+# Peter et al. (2018) Nature 556:339-344 — 1002 Yeast Genomes
+downloads:
+  ena_project: ERP014555
+  reference_fasta_url: https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.fna.gz
+  reference_gff_url: https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/146/045/GCF_000146045.2_R64/GCF_000146045.2_R64_genomic.gff.gz
+  phenotype_url: http://1002genomes.u-strasbg.fr/files/phenoMatrix_35ConditionsNormalizedByYPD.tab.gz
+  published_genotypes_url: http://1002genomes.u-strasbg.fr/files/1011Matrix.gvcf.gz
+
+reference:
+  fasta_gz: data/reference/GCF_000146045.2_R64_genomic.fna.gz
+  gff_gz: data/reference/GCF_000146045.2_R64_genomic.gff.gz
+
+# --- Fenotipo -----------------------------------------------------------
+phenotype:
+  file: data/phenotypes/phenoMatrix_35ConditionsNormalizedByYPD.tab.gz
+  # Nombre EXACTO de la columna (condición) a analizar. Déjalo en null,
+  # corre `snakemake --cores 1 inspect_phenotypes` y copia aquí uno de los
+  # nombres listados en results/metadata/phenotype_columns.txt
+  column: null
+  # Columna con el identificador de la cepa (null = primera columna)
+  id_column: null
+
+# --- Genotipos publicados ---------------------------------------------
+published_genotypes:
+  # format: vcf   -> file apunta al VCF/gVCF bgzip (1011Matrix.gvcf.gz)
+  # format: plink -> file apunta al prefijo .bed/.bim/.fam (sin extensión)
+  format: vcf
+  file: data/published_variants/1011Matrix.gvcf.gz
+
+# Tabla opcional con metadatos de cepas (p. ej. Tabla S1 del artículo).
+# Si se proporciona, se usa para conservar solo cepas diploides.
+strain_metadata:
+  file: null           # p. ej. data/metadata/strain_metadata.tsv
+  id_column: Standardized name
+  ploidy_column: Ploidy
+
+# --- Selección de cepas para la rama FASTQ ----------------------------
+selection:
+  n_samples: 10        # 2 para la prueba inicial, 10 objetivo, hasta 20
+  strategy: smallest   # smallest (menos bases = descargas rápidas) | first | random
+  seed: 42
+
+# --- Control de calidad de lecturas (fastp) ----------------------------
+fastp:
+  qualified_quality: 20
+  min_length: 50
+  # --cut_tail recorta extremos 3' con calidad media < qualified_quality
+  extra: "--detect_adapter_for_pe --cut_tail --cut_tail_mean_quality 20"
+
+# --- Alineamiento / BAM -----------------------------------------------
+bam_qc:
+  min_mapping_rate: 0.80
+  min_mean_depth: 5
+  exclude_failed: true   # excluir del llamado conjunto los BAM que no pasan
+
+# --- Llamado de variantes ---------------------------------------------
+calling:
+  min_mapq: 20
+  min_baseq: 20
+  ploidy: 2
+  scatter_by_chrom: false   # true = un llamado por cromosoma + concat (opcional)
+
+# --- Filtrado de variantes ------------------------------------------
+variant_filters:
+  min_qual: 30
+  min_dp: 5
+  min_gq: 20
+  max_missing: 0.10
+
+# --- Anotación (SnpEff, base de datos construida desde FASTA + GFF3) ----
+snpeff:
+  genome_name: R64_nuclear
+  java_mem: 4g
+
+# --- Genética de poblaciones y GWAS -------------------------------------
+gwas:
+  # Ramas que se ejecutan: fastq (exploratoria, 10 cepas) y published (principal)
+  datasets: [fastq, published]
+  alpha: 0.05
+  top_n: 10
+
+population_qc:
+  fastq:     {maf: 0.05, mac: 1, geno: 0.10, mind: 0.10}
+  published: {maf: 0.05, mac: 5, geno: 0.10, mind: 0.10}
+
+ld_pruning: {window: 50, step: 5, r2: 0.5}
+
+pca:
+  n_pcs:
+    fastq: 2         # menos PCs por los pocos grados de libertad
+    published: 3

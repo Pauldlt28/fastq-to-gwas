@@ -1,0 +1,7 @@
+name: f2g-snpeff
+channels: [conda-forge, bioconda]
+dependencies:
+  - snpeff=5.2
+  - htslib=1.19
+  - python=3.11
+  - pandas

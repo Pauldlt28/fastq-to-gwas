@@ -1,0 +1,2 @@
+sample_id	run_accession	fastq_1	fastq_2	fastq_1_url	fastq_2_url
+Strain_A	ERR001	data/raw/ERR001_1.fastq.gz	data/raw/ERR001_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR001/ERR001_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR001/ERR001_2.fastq.gz

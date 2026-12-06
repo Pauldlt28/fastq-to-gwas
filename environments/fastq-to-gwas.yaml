@@ -1,0 +1,21 @@
+# Entorno único con todas las herramientas (alternativa a --use-conda)
+#   mamba env create -f environments/fastq-to-gwas.yaml
+#   conda activate fastq-to-gwas
+name: fastq-to-gwas
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.11
+  - snakemake>=8
+  - fastp=0.23
+  - bwa=0.7.17
+  - samtools=1.19
+  - bcftools=1.19
+  - htslib=1.19
+  - snpeff=5.2
+  - plink2
+  - pandas>=2.0
+  - numpy
+  - scipy
+  - matplotlib
+  - graphviz
+  - wget
