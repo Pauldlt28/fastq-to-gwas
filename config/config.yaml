@@ -32,7 +32,7 @@ phenotype:
   # Nombre EXACTO de la columna (condición) a analizar. Déjalo en null,
   # corre `snakemake --cores 1 inspect_phenotypes` y copia aquí uno de los
   # nombres listados en results/metadata/phenotype_columns.txt
-  column: null
+  column: YPDCUSO410MM
   # Columna con el identificador de la cepa (null = primera columna)
   id_column: null
 
@@ -42,6 +42,16 @@ published_genotypes:
   # format: plink -> file apunta al prefijo .bed/.bim/.fam (sin extensión)
   format: vcf
   file: data/published_variants/1011Matrix.gvcf.gz
+
+# Correspondencia corrida de ENA (ERR...) -> nombre estandarizado de la cepa.
+# En ENA los alias son del tipo "sample_BCM_4932_OS_245" y los títulos usan el
+# nombre original del aislado, no el código de 3 letras de los fenotipos/VCF.
+# Esta tabla (918 corridas del proyecto 1011) resuelve el cruce.
+run_mapping:
+  file: data/metadata/scerstrains.tsv
+  url: https://raw.githubusercontent.com/nicolo-tellini/S.cerevisiaeData/main/scerstrains.tsv
+  run_column: vcfname
+  id_column: strainName
 
 # Tabla opcional con metadatos de cepas (p. ej. Tabla S1 del artículo).
 # Si se proporciona, se usa para conservar solo cepas diploides.
@@ -55,6 +65,13 @@ selection:
   n_samples: 10        # 2 para la prueba inicial, 10 objetivo, hasta 20
   strategy: smallest   # smallest (menos bases = descargas rápidas) | first | random
   seed: 42
+
+# --- Submuestreo de lecturas ---------------------------------------------
+# Las cepas del 1011 se secuenciaron a ~200x; para que el proyecto quepa en 3 días
+# se descargan solo los primeros N pares (2M pares x 2 x ~100 pb ≈ 30x en 12 Mb).
+# 0 = descargar los FASTQ completos.
+downsample:
+  max_read_pairs: 2000000
 
 # --- Control de calidad de lecturas (fastp) ----------------------------
 fastp:
@@ -104,4 +121,4 @@ ld_pruning: {window: 50, step: 5, r2: 0.5}
 pca:
   n_pcs:
     fastq: 2         # menos PCs por los pocos grados de libertad
-    published: 3
+    published: 10

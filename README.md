@@ -97,7 +97,7 @@ cat results/metadata/sample_selection_report.txt
 
 Este paso descarga los metadatos del proyecto ENA `ERP014555`, la matriz fenotípica y la lista de cepas de los genotipos publicados. Después:
 
-* cruza los identificadores (`sample_alias` / `sample_title` de ENA ↔ nombre estandarizado de la cepa ↔ ID del VCF publicado);
+* cruza los identificadores: corrida de ENA (`ERR…`) ↔ nombre estandarizado de la cepa (código de 3 letras) ↔ ID del VCF publicado. En ENA los alias (`sample_BCM_4932_OS_245`) y títulos usan el nombre original del aislado, no el código de 3 letras, así que el cruce usa una tabla pública corrida → cepa de las 918 cepas secuenciadas ([nicolo-tellini/S.cerevisiaeData](https://github.com/nicolo-tellini/S.cerevisiaeData), `run_mapping` en el config);
 * escribe `results/metadata/sample_id_mapping.auto.tsv` (todas las cepas) y `candidate_strains.tsv`;
 * propone `samples.auto.tsv` con las N cepas paired-end, con fenotipo y con una sola corrida (`selection.strategy: smallest` elige las de menor tamaño para que las descargas sean rápidas).
 
@@ -116,7 +116,7 @@ cp results/metadata/samples.auto.tsv           config/samples.tsv
 snakemake --cores 8 day1
 ```
 
-Este paso descarga los FASTQ, prepara la referencia S288C R64 (`GCF_000146045.2`) y renombra `NC_001133.9 → I`, …, descartando el mitocondrial. También verifica los 16 cromosomas, ejecuta fastp (Q20, ≥50 pb, adaptadores, pares sincronizados), BWA-MEM con read groups (`ID` = corrida, `SM` = cepa) y `fixmate → sort → markdup → index`, y genera las métricas de cada BAM.
+Este paso descarga los FASTQ (por defecto solo los primeros 2 M de pares por cepa, ≈30×, con `downsample.max_read_pairs`; las cepas se secuenciaron a ~200×), prepara la referencia S288C R64 (`GCF_000146045.2`) y renombra `NC_001133.9 → I`, …, descartando el mitocondrial. También verifica los 16 cromosomas, ejecuta fastp (Q20, ≥50 pb, adaptadores, pares sincronizados), BWA-MEM con read groups (`ID` = corrida, `SM` = cepa) y `fixmate → sort → markdup → index`, y genera las métricas de cada BAM.
 
 Salidas clave: `results/qc/fastp/*.html`, `results/qc/fastp_summary.tsv`, `results/alignment/bam_qc_summary.tsv`.
 
@@ -144,7 +144,7 @@ bash scripts/make_dags.sh        # DAGs + copia de figuras a docs/
 2. **QC poblacional (PLINK 2):** MAF ≥ 0,05, MAC ≥ 5 (≥ 1 en la rama de 10 cepas), missingness por muestra y por variante ≤ 10 %. Dentro de PLINK los cromosomas se codifican 1–16 (`--chr-set 16 no-xy no-mt`) para que el cromosoma romano `X` no se interprete como el cromosoma X humano.
 3. **PCA** tras LD pruning (`--indep-pairwise 50 5 0.5`).
 4. **Integración genotipo-fenotipo** (`scripts/match_samples.py`): uniones **por identificador** con `pandas.merge(validate="one_to_one")`. La cohorte es S<sub>GWAS</sub> = S<sub>genotipos</sub> ∩ S<sub>fenotipos</sub> ∩ S<sub>covariables</sub>. **Si hay IDs duplicados, correspondencias ambiguas o muy pocas muestras, el script termina con error y el GWAS no se ejecuta.**
-5. **GWAS:** `plink2 --glm`, con el modelo $Y_i=\beta_0+\beta_1G_i+\sum_{k=1}^{K}\gamma_kPC_{ik}+\varepsilon_i$, K = 3 PCs (2 en la rama de 10 cepas) y corrección de Bonferroni $\alpha/M$.
+5. **GWAS:** `plink2 --glm`, con el modelo $Y_i=\beta_0+\beta_1G_i+\sum_{k=1}^{K}\gamma_kPC_{ik}+\varepsilon_i$, K = 10 PCs en la rama poblacional (3 PCs como análisis de sensibilidad) y 2 en la rama FASTQ, con corrección de Bonferroni $\alpha/M$ y control genómico (χ² / λ<sub>GC</sub>).
 6. **Reporte:** las 10 variantes con menor p se anotan con SnpEff, se generan las figuras y se escribe `results/report/summary.md`.
 
 Opciones útiles: `snakemake -n all` (simulación), `--rerun-incomplete`, `--use-conda`.
@@ -163,15 +163,36 @@ Versiones vectoriales: [`docs/dag_day1.svg`](docs/dag_day1.svg), [`dag_day2.svg`
 
 ## Resultados
 
-> Las figuras de esta sección aparecen después de ejecutar el pipeline con los datos reales y `bash scripts/make_dags.sh`. Las tablas completas están en [`docs/summary.md`](docs/summary.md).
+Tablas completas en [`docs/summary.md`](docs/summary.md). Fenotipo analizado: **`YPDCUSO410MM`**, crecimiento en sulfato de cobre 10 mM normalizado por YPD (la condición con mayor variación entre cepas, sd = 0,455).
 
-**Fenotipo analizado:** `<<nombre de la condición>>`
+### Calidad de lecturas y alineamiento (rama A)
+
+Se procesaron **10 cepas desde FASTQ** (2 M de pares por cepa, ≈30× de cobertura):
+
+* **fastp** conservó entre 95 % y 99 % de las lecturas (Q30 ≥ 0,87).
+* **BWA-MEM:** tasa de mapeo de 84–92 %, profundidad media de 27–44× y los 16 cromosomas cubiertos en todas las cepas.
+* **CAS** quedó excluida automáticamente del llamado de variantes por baja tasa de mapeo (70,2 %, umbral 80 %). Su profundidad era buena (31×), así que el problema no es de cantidad de datos: casi un tercio de sus lecturas no se parece a S288C. Es compatible con una cepa muy divergente o con introgresiones de otra especie, aunque también podría haber contaminación.
+* El VCF multimuestra contiene exactamente las **9 cepas** esperadas (`vcf_sample_check.tsv`).
+
+### Variantes
+
+| Paso | Variantes |
+|---|---|
+| Crudas | 243 454 |
+| QUAL ≥ 30 | 237 662 |
+| SNPs bialélicos (DP < 5 / GQ < 20 → `./.`) | 223 381 |
+| Missingness ≤ 10 % y ALT observado | **193 765** |
 
 | Variantes antes y después del filtrado | Consecuencias funcionales |
 |---|---|
 | ![](docs/figures/variant_filtering.png) | ![](docs/figures/consequences.png) |
 
-**Rama B: GWAS poblacional (genotipos publicados)**
+En la anotación hay 54 837 variantes *missense* y 68 232 sinónimas (razón ≈ 0,8), además de ~650 de impacto HIGH (479 *stop gained*). No aparecen variantes intergénicas ni intrónicas: el genoma de levadura es muy compacto y casi no tiene intrones, así que SnpEff clasifica las variantes entre genes como *upstream/downstream*.
+
+### Rama B: GWAS poblacional (genotipos publicados)
+
+* Las **971 cepas** con fenotipo emparejaron 1:1 con los genotipos publicados.
+* El QC poblacional redujo 1 544 489 SNPs bialélicos a **102 516**. Casi toda la reducción viene del filtro MAF ≥ 0,05: la mayor parte de la variación en levadura es rara.
 
 | PCA | QQ plot |
 |---|---|
@@ -179,9 +200,28 @@ Versiones vectoriales: [`docs/dag_day1.svg`](docs/dag_day1.svg), [`dag_day2.svg`
 
 ![Manhattan](docs/figures/published/manhattan.png)
 
+**Sensibilidad al número de PCs**
+
+| Covariables | λ<sub>GC</sub> | SNPs < Bonferroni (4,9 × 10⁻⁷) | Tras control genómico |
+|---|---|---|---|
+| 3 PCs | 4,33 | 1098 | — |
+| 10 PCs | 3,47 | 692 | **0** |
+
+**Variantes priorizadas (10 PCs)**
+
+| Variante | Gen (SGD) | Consecuencia | β | p | p (GC) |
+|---|---|---|---|---|---|
+| XIII:915009:T:A | *ADH6* (YMR318C) | upstream | −0,205 | 1,7 × 10⁻¹⁹ | 1,2 × 10⁻⁶ |
+| XIV:179537:C:G | *MPA43* (YNL249C) | missense | −0,213 | 1,1 × 10⁻¹⁷ | 4,3 × 10⁻⁶ |
+| XIII:915455:T:G | *ADH6* (YMR318C) | upstream | −0,184 | 1,1 × 10⁻¹⁵ | 1,7 × 10⁻⁵ |
+| VI:76160:G:A | *RIM15* (YFL033C) | upstream | −0,224 | 2,0 × 10⁻¹⁵ | 2,0 × 10⁻⁵ |
+| XV:352665:A:G | *AUS1* (YOR011W) | missense | 0,184 | 1,0 × 10⁻¹² | 1,3 × 10⁻⁴ |
+
 ![Genotipo vs fenotipo](docs/figures/published/genotype_phenotype.png)
 
-**Rama A: 10 cepas desde FASTQ (exploratoria)**
+### Rama A: 9 cepas desde FASTQ (exploratoria)
+
+Con 9 cepas se evaluaron 182 621 SNPs. Ninguno se acerca al umbral (p mínimo = 3,2 × 10⁻⁴). Muchas variantes comparten exactamente el mismo valor p porque, con tan pocas cepas, segregan con el mismo patrón de genotipos.
 
 | Manhattan | Genotipo vs fenotipo |
 |---|---|
@@ -189,20 +229,22 @@ Versiones vectoriales: [`docs/dag_day1.svg`](docs/dag_day1.svg), [`dag_day2.svg`
 
 ## Interpretación
 
-<!-- Completa con tus resultados reales (números en docs/summary.md). Guía: -->
-
-* **Calidad de los datos:** porcentaje de lecturas conservadas por fastp, tasa de mapeo y profundidad media de los BAM, y cuántas variantes sobrevivieron a cada filtro.
-* **Estructura poblacional:** ¿el PCA muestra agrupamientos? En levaduras suelen corresponder a orígenes ecológicos o domesticados. Se ajustaron K = 3 PCs, y λ<sub>GC</sub> ≈ 1 indica que la inflación está controlada.
-* **Asociaciones:** M = `<<n>>` SNPs evaluados y umbral de Bonferroni = `<<p>>`. Indica si algún SNP lo supera. Si ninguno lo hace, describe las variantes principales como **priorizadas o exploratorias**, no como asociaciones confirmadas.
-* **Genes candidatos:** elige hasta 3 genes de la tabla de variantes principales, consulta su función en [SGD](https://www.yeastgenome.org) y discute su posible relación con el fenotipo, por ejemplo respuesta a estrés, transporte o pared celular.
-* **Rama A frente a rama B:** con 10 cepas la potencia es mínima y las PCs se estiman con una muestra pequeña. Comenta si la señal principal de la rama B se reproduce o no.
+* **La integración genotipo-fenotipo funcionó con identificadores reales.** Los alias de ENA (`sample_BCM_4932_OS_…`) no contienen el código de la cepa, así que unirlos por coincidencias de texto asignó todas las corridas a una sola cepa. El pipeline lo detecta y se detiene. El cruce correcto usa una tabla corrida → cepa y valida la correspondencia antes de alinear y antes del GWAS.
+* **La estructura poblacional domina la señal.** Con 3 PCs, λ<sub>GC</sub> = 4,33. Subir a 10 PCs lo baja a 3,47, pero la inflación sigue siendo muy alta. *S. cerevisiae* forma linajes casi clonales ligados a su origen ecológico o de domesticación, y unas cuantas PCs no capturan ese parentesco. Por eso los 692 SNPs "significativos" no deben leerse como asociaciones confirmadas: tras el control genómico **ninguno supera Bonferroni**. Se reportan como **variantes priorizadas**.
+* **La señal más fuerte**, incluso después de la corrección (p<sub>GC</sub> = 1,2 × 10⁻⁶, cerca del umbral), está en la región subtelomérica del cromosoma XIII, río arriba de ***ADH6***, una alcohol deshidrogenasa dependiente de NADPH que reduce aldehídos. El cobre genera estrés oxidativo y aldehídos tóxicos por peroxidación lipídica, así que es un candidato plausible, aunque no demostrado.
+* Otros candidatos: ***RIM15***, una quinasa que integra señales de nutrientes (TORC1/PKA) y controla la respuesta a estrés y la entrada en quiescencia, y ***AUS1***, un transportador ABC de esteroles con una variante *missense*. Hay que confirmar su función en [SGD](https://www.yeastgenome.org) antes de discutirlos a fondo.
+* **CUP1 no aparece, y eso era esperable.** La resistencia al cobre en levadura depende sobre todo del **número de copias** de la metalotioneína *CUP1* (cromosoma VIII). Una variación en número de copias no se representa en un GWAS de SNPs, y la región repetida de *CUP1* tiende a perderse en los filtros de calidad. Un análisis de CNV sería el siguiente paso natural.
+* **Rama A frente a rama B:** las 9 cepas no reproducen la señal poblacional. Es lo esperado con n = 9: la rama A demuestra el pipeline completo de FASTQ a GWAS, pero no tiene potencia estadística.
 
 ## Limitaciones
 
-* El ajuste por PCs no controla por completo el parentesco entre cepas. Un modelo lineal mixto con matriz de parentesco quedó fuera del alcance de este proyecto de 3 días.
-* Los SNPs con LD alto aparecen juntos y la señal no identifica por sí sola la variante causal.
-* Rama A: con n = 10 el GWAS es didáctico. PLINK exige ≥ 50 muestras para estimar LD y frecuencias, por lo que en esa rama se fuerzan (`--bad-ld`, frecuencias de la propia muestra) y se avisa en el log.
-* Algunas cepas del estudio son haploides o poliploides. Usar la tabla S1 para quedarse con las diploides evita genotipos mal especificados.
+* El ajuste por PCs no controla el parentesco (λ<sub>GC</sub> = 3,47 con 10 PCs). Un modelo lineal mixto con matriz de parentesco (GEMMA, GCTA, `plink2 --glm` con covariables de kinship) quedó fuera del alcance del proyecto de 3 días y es la mejora prioritaria.
+* Solo se analizan SNPs. CNVs, presencia/ausencia de genes e introgresiones, todos relevantes en el estudio 1011, no se evalúan.
+* Para que el proyecto cupiera en 3 días se usaron 2 M de pares por cepa (≈30×) en lugar de la cobertura completa (~200×).
+* No se filtró por ploidía: la tabla S1 no estaba disponible en un formato tabular. Algunas cepas haploides o poliploides pueden tener genotipos mal especificados.
+* Los SNPs en LD alto aparecen juntos, así que la variante con menor p no es necesariamente la causal.
+* Rama A: PLINK exige ≥ 50 muestras para estimar LD y frecuencias, por lo que se fuerzan (`--bad-ld`) y el log lo advierte.
+* La descarga de ENA fue inestable (conexiones cortadas). El pipeline reanuda las descargas por rangos de bytes y sincroniza R1/R2.
 
 ## Referencias
 

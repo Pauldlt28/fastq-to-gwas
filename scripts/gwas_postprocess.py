@@ -49,13 +49,21 @@ def main():
     thr = a.alpha / m if m else float("nan")
     g["LOG10P"] = -np.log10(g["P"].clip(lower=1e-300))
     g["BONFERRONI_SIGNIFICANT"] = g["P"] < thr
+    # Control genómico: chi2 corregido = chi2 / lambda_GC (si lambda > 1)
+    lam = lambda_gc(g["P"].values) if m else float("nan")
+    try:
+        from scipy.stats import chi2
+        g["P_GC"] = chi2.sf(chi2.isf(g["P"].values, 1) / max(lam, 1.0), 1) if m else []
+    except Exception:
+        g["P_GC"] = np.nan
+    g["BONFERRONI_SIGNIFICANT_GC"] = g["P_GC"] < thr
     cols = ["CHROM", "POS", "SNP_ID", "REF", "ALT", "EFFECT_ALLELE", "EFFECT_ALLELE_FREQ",
-            "N", "BETA", "SE", "T_STAT", "P", "LOG10P", "BONFERRONI_SIGNIFICANT"]
+            "N", "BETA", "SE", "T_STAT", "P", "LOG10P", "BONFERRONI_SIGNIFICANT",
+            "P_GC", "BONFERRONI_SIGNIFICANT_GC"]
     cols = [c for c in cols if c in g.columns]
     g[cols].to_csv(a.out, sep="\t", index=False)
     g.sort_values("P")[cols].head(a.top).to_csv(a.top_out, sep="\t", index=False)
 
-    lam = lambda_gc(g["P"].values) if m else float("nan")
     pd.DataFrame([
         {"metric": "variants_in_glm", "value": n_all},
         {"metric": "variants_tested_M", "value": m},
@@ -65,6 +73,8 @@ def main():
         {"metric": "n_significant", "value": int(g["BONFERRONI_SIGNIFICANT"].sum())},
         {"metric": "min_p", "value": f"{g['P'].min():.3e}" if m else "NA"},
         {"metric": "lambda_gc", "value": f"{lam:.3f}"},
+        {"metric": "n_significant_after_gc", "value": int(g["BONFERRONI_SIGNIFICANT_GC"].sum())},
+        {"metric": "min_p_gc", "value": f"{g['P_GC'].min():.3e}" if m else "NA"},
     ]).to_csv(a.summary_out, sep="\t", index=False)
 
 

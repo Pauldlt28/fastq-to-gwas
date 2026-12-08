@@ -217,7 +217,7 @@ def top_vcf(a):
 
 def top_table(a):
     top = pd.read_csv(a.top, sep="\t")
-    ann = pd.read_csv(a.ann, sep="\t")[["variant_id", "gene", "gene_id", "consequence", "impact", "hgvs_p"]]
+    ann = pd.read_csv(a.ann, sep="\t")[["variant_id", "gene", "locus_tag", "consequence", "impact", "hgvs_p"]]
     t = top.merge(ann, left_on="SNP_ID", right_on="variant_id", how="left", validate="one_to_one")
     t = t.drop(columns=["variant_id"]).sort_values("P")
     t.to_csv(a.out, sep="\t", index=False)
@@ -259,10 +259,10 @@ def report(a):
               "**Integración genotipo-fenotipo**", "", md_table(mr), "",
               "**GWAS**", "", md_table(sm), ""]
         top = pd.read_csv(f"results/gwas/{ds}/top_variants_annotated.tsv", sep="\t")
-        cols = [c for c in ["SNP_ID", "gene", "consequence", "impact", "EFFECT_ALLELE",
-                            "EFFECT_ALLELE_FREQ", "BETA", "SE", "P"] if c in top.columns]
+        cols = [c for c in ["SNP_ID", "gene", "locus_tag", "consequence", "impact", "EFFECT_ALLELE",
+                            "EFFECT_ALLELE_FREQ", "BETA", "SE", "P", "P_GC"] if c in top.columns]
         L += ["**Variantes con menor valor p**", "",
-              md_table(top[cols], {"BETA": "{:.3f}", "SE": "{:.3f}", "P": "{:.2e}",
+              md_table(top[cols], {"BETA": "{:.3f}", "SE": "{:.3f}", "P": "{:.2e}", "P_GC": "{:.2e}",
                                    "EFFECT_ALLELE_FREQ": "{:.3f}"}), ""]
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     open(a.out, "w").write("\n".join(L) + "\n")

@@ -15,6 +15,7 @@ rule annotate_top_hits:
     input:
         top="results/gwas/{ds}/top_variants.tsv",
         fai=REF + ".fai",
+        gff="results/reference/annotation.gff3",
         db=f"{SNPEFF_DIR}/data/{SNPEFF_GENOME}/snpEffectPredictor.bin",
     output:
         vcf="results/gwas/{ds}/top_variants.ann.vcf.gz",
@@ -27,7 +28,7 @@ rule annotate_top_hits:
             --out results/gwas/{wildcards.ds}/top_variants.vcf
         {SNPEFF_ANN} -noStats {SNPEFF_GENOME} results/gwas/{wildcards.ds}/top_variants.vcf 2> {log} \
             | {VCF_ONLY} | bgzip -c > {output.vcf}
-        python scripts/parse_snpeff.py --vcf {output.vcf} --out {output.table}.ann
+        python scripts/parse_snpeff.py --vcf {output.vcf} --gff {input.gff} --out {output.table}.ann
         python scripts/visualize_results.py top-table --top {input.top} --ann {output.table}.ann \
             --out {output.table}
         rm {output.table}.ann results/gwas/{wildcards.ds}/top_variants.vcf

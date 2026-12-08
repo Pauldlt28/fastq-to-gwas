@@ -144,7 +144,7 @@ def main():
 
     # ---------------- ENA + FASTQ ----------------------------------------
     fq_strains = [i for i in range(a.n_strains) if with_pheno[i]][: a.n_fastq + 4]
-    rows, run = [], 1000001
+    rows, run, runmap = [], 1000001, []
     for k, i in enumerate(fq_strains):
         layout = "SINGLE" if k in (1, 5) else "PAIRED"
         nrun = 2 if k == 3 else 1
@@ -154,9 +154,12 @@ def main():
             ftp = (f"ftp.sra.ebi.ac.uk/vol1/fastq/ERR{r[3:6]}/00{r[-1]}/{r}/{r}_1.fastq.gz;"
                    f"ftp.sra.ebi.ac.uk/vol1/fastq/ERR{r[3:6]}/00{r[-1]}/{r}/{r}_2.fastq.gz")
             bases = int(rng.integers(5e8, 3e9))
-            rows.append([r, f"ERS{run}", f"SAMEA{run}", f"SACE_{names[i]}",
-                         f"Saccharomyces cerevisiae strain {names[i]}", layout, "ILLUMINA",
+            # Formato real de ENA: el alias NO contiene el código de 3 letras
+            # (sample_BCM_4932_OS_N) y el título usa el nombre original del aislado.
+            rows.append([r, f"ERS{run}", f"SAMEA{run}", f"sample_BCM_4932_OS_{100 + k}",
+                         f"1002 Saccharomyces cerevisiae genomes project, sample ISO-{k}", layout, "ILLUMINA",
                          str(bases), str(bases // 200), ftp, ""])
+            runmap.append((r, names[i]))
             if layout == "PAIRED" and nrun == 1:
                 simulate_reads(seqs, snps, G[i], d("raw", r), a.coverage, rng)
     hdr = ["run_accession", "sample_accession", "secondary_sample_accession", "sample_alias",
@@ -166,6 +169,10 @@ def main():
         fh.write("\t".join(hdr) + "\n")
         for r in rows:
             fh.write("\t".join(r) + "\n")
+    with open(d("metadata", "scerstrains.tsv"), "w") as fh:
+        fh.write("vcfname\tstrainName\tpaper_year\tPRJcode\tclade/population/classification\n")
+        for r, nm in runmap:
+            fh.write(f"{r}\t{nm}\tPeterandDeChiara_2018\tPRJEB13017\ttest\n")
     ci, p, ref, alt = snps[causal]
     print(f"Dataset sintético en {d('')}: {a.n_strains} cepas, {M} SNPs, "
           f"SNP causal {ROMAN[ci]}:{p}:{ref}:{alt} en {g4[4]} (fenotipo TEST_heat_stress)")

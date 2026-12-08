@@ -5,17 +5,21 @@
 
 
 rule download_fastq:
-    output: "data/raw/{run}_{read}.fastq.gz"
-    wildcard_constraints: read="1|2"
-    params: url=lambda wc: UNITS.loc[wc.run, f"fastq_{wc.read}_url"]
-    log: "logs/download/{run}_{read}.log"
-    retries: 2
+    """Descarga R1 y R2 de una corrida (reanudable; submuestreo opcional)."""
+    output:
+        r1="data/raw/{run}_1.fastq.gz",
+        r2="data/raw/{run}_2.fastq.gz",
+    params:
+        url1=lambda wc: UNITS.loc[wc.run, "fastq_1_url"],
+        url2=lambda wc: UNITS.loc[wc.run, "fastq_2_url"],
+        max_pairs=int(config["downsample"]["max_read_pairs"]),
+    log: "logs/download/{run}.log"
+    retries: 1
+    # Pocas descargas simultáneas: ENA corta conexiones si se abren muchas a la vez
+    resources: ena_downloads=1
     shell:
-        """
-        if [ -z "{params.url}" ]; then echo "Sin URL para {wildcards.run}_{wildcards.read}" > {log}; exit 1; fi
-        wget -c --tries=10 --timeout=60 -O {output}.part '{params.url}' 2> {log}
-        gzip -t {output}.part && mv {output}.part {output}
-        """
+        "bash scripts/download_fastq_pair.sh '{params.url1}' '{params.url2}' "
+        "{output.r1} {output.r2} {params.max_pairs} {log}"
 
 
 rule download_reference:

@@ -12,6 +12,9 @@
 
 configfile: "config/config.yaml"
 
+# Máximo de descargas simultáneas desde ENA (sobrescribible con --resources ena_downloads=N)
+workflow.global_resources.setdefault("ena_downloads", 2)
+
 include: "modules/common.smk"
 
 # ---------------- Día 1: datos, QC y alineamiento --------------------

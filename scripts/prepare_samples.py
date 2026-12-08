@@ -27,8 +27,18 @@ def tokens(text):
     return [t for t in re.split(r"[^A-Za-z0-9]+", str(text)) if t]
 
 
-def match_run_to_strain(row, id_lookup):
-    """Devuelve el ID canónico cuyo nombre aparece en los metadatos de ENA."""
+def match_run_to_strain(row, id_lookup, common_tokens=frozenset(), run_map=None):
+    """Devuelve el ID canónico de la corrida.
+
+    1) tabla explícita run_accession -> nombre estandarizado (la opción fiable)
+    2) nombre completo en sample_alias / sample_title
+    3) token único en esos campos, ignorando tokens comunes a muchas corridas
+    """
+    if run_map:
+        sid = run_map.get(row["run_accession"])
+        if sid is None:
+            return None, "not_in_run_map"
+        return (id_lookup[norm(sid)], "run_map") if norm(sid) in id_lookup else (None, "run_map_id_unknown")
     fields = [row.get("sample_alias", ""), row.get("sample_title", "")]
     # 1) coincidencia exacta de campo completo
     for f in fields:
@@ -38,7 +48,7 @@ def match_run_to_strain(row, id_lookup):
     hits = set()
     for f in fields:
         for t in tokens(f):
-            if norm(t) in id_lookup:
+            if norm(t) in id_lookup and norm(t) not in common_tokens:
                 hits.add(id_lookup[norm(t)])
     if len(hits) == 1:
         return hits.pop(), "token"
@@ -67,6 +77,10 @@ def main():
     ap.add_argument("--phenotype-matrix", required=True)
     ap.add_argument("--phenotype-column", default=None)
     ap.add_argument("--published-ids", required=True)
+    ap.add_argument("--run-map", default=None,
+                    help="TSV con run_accession y nombre estandarizado de la cepa")
+    ap.add_argument("--run-map-run-col", default="vcfname")
+    ap.add_argument("--run-map-id-col", default="strainName")
     ap.add_argument("--strain-metadata", default=None)
     ap.add_argument("--strain-id-column", default="Standardized name")
     ap.add_argument("--ploidy-column", default="Ploidy")
@@ -115,11 +129,21 @@ def main():
 
     # --- ENA ---------------------------------------------------------------
     ena = pd.read_csv(a.ena, sep="\t", dtype=str).fillna("")
-    res = ena.apply(lambda r: match_run_to_strain(r, id_lookup), axis=1, result_type="expand")
+    run_map = None
+    if a.run_map not in (None, "", "None"):
+        rm = pd.read_csv(a.run_map, sep="\t", dtype=str).fillna("")
+        run_map = dict(zip(rm[a.run_map_run_col].str.strip(), rm[a.run_map_id_col].str.strip()))
+        log.append(f"Tabla de corridas: {len(run_map)} run_accession -> cepa")
+    tok_count = {}
+    for _, r in ena.iterrows():
+        for t in {norm(t) for f in (r.get("sample_alias", ""), r.get("sample_title", "")) for t in tokens(f)}:
+            tok_count[t] = tok_count.get(t, 0) + 1
+    common = frozenset(t for t, n in tok_count.items() if n > 5)
+    res = ena.apply(lambda r: match_run_to_strain(r, id_lookup, common, run_map), axis=1, result_type="expand")
     ena["canonical_id"], ena["match_type"] = res[0], res[1]
     n_amb = ena["match_type"].str.startswith("ambiguous").sum()
     log.append(f"Corridas ENA: {len(ena)}; asignadas: {ena['canonical_id'].notna().sum()}; "
-               f"ambiguas: {n_amb}; sin coincidencia: {(ena['match_type'] == 'no_match').sum()}")
+               f"ambiguas: {n_amb}; sin coincidencia: {(ena['canonical_id'].isna()).sum() - n_amb}")
     ena_ok = ena[ena["canonical_id"].notna()].copy()
     runs_per = ena_ok.groupby("canonical_id").agg(
         run_accession=("run_accession", lambda s: ";".join(sorted(s))),
@@ -128,6 +152,10 @@ def main():
         base_count=("base_count", lambda s: pd.to_numeric(s, errors="coerce").sum()),
     ).reset_index()
 
+    top = runs_per["n_runs"].max() if len(runs_per) else 0
+    if top > 10:
+        sys.exit(f"[prepare_samples] ERROR: una cepa recibió {top} corridas; el emparejamiento de IDs "
+                 "es incorrecto. Usa una tabla run_accession -> cepa (config: run_mapping).")
     mapping = strains.merge(runs_per, on="canonical_id", how="left", validate="one_to_one")
     mapping["has_phenotype"] = mapping["phenotype_id"].map(has_pheno).fillna(False).astype(bool)
 

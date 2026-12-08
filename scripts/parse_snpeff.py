@@ -6,9 +6,59 @@ las anotaciones de más a menos grave, así que es la primera).
 """
 import argparse
 import gzip
+import re
 from collections import Counter
 
 import pandas as pd
+
+
+def gff_gene_lookup(gff):
+    """ID de cualquier feature (exón, mRNA, CDS, gen) -> (nombre del gen, locus_tag).
+
+    Con el GFF3 de NCBI, SnpEff puede reportar el ID del exón o del transcrito
+    (p. ej. exon-NM_001182831.3-1) en lugar del gen; se resuelve subiendo por la
+    cadena Parent hasta llegar a la feature de tipo gene.
+    """
+    feats = {}
+    for line in open(gff):
+        if line.startswith("#"):
+            continue
+        c = line.rstrip("\n").split("\t")
+        if len(c) < 9:
+            continue
+        a = dict(kv.split("=", 1) for kv in c[8].split(";") if "=" in kv)
+        if "ID" in a:
+            feats[a["ID"]] = (c[2], a)
+    out = {}
+    for fid in feats:
+        cur, seen = fid, set()
+        while cur in feats and cur not in seen:
+            seen.add(cur)
+            ftype, a = feats[cur]
+            if ftype in ("gene", "pseudogene") or "Parent" not in a:
+                break
+            cur = a["Parent"].split(",")[0]
+        ftype, a = feats.get(cur, ("", {}))
+        locus = a.get("locus_tag", "")
+        name = a.get("Name", a.get("gene", locus)) or locus
+        out[fid] = (name, locus)
+        for k in ("Name", "locus_tag"):  # también resolver por nombre de gen
+            if k in a:
+                out.setdefault(a[k], (name, locus))
+    return out
+
+
+def resolve(lookup, *keys):
+    for k in keys:
+        if not k:
+            continue
+        if k in lookup:
+            return lookup[k]
+        base = re.sub(r"^(exon|rna|cds|gene|id)-", "", k)
+        for cand in (base, "rna-" + base, "gene-" + base, "exon-" + base):
+            if cand in lookup:
+                return lookup[cand]
+    return (keys[0] if keys else "", "")
 
 
 def parse(vcf):
@@ -37,8 +87,15 @@ def main():
     ap.add_argument("--vcf", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--counts", default=None)
+    ap.add_argument("--gff", default=None, help="GFF3 para resolver nombres de gen")
     a = ap.parse_args()
     df = parse(a.vcf)
+    df["locus_tag"] = ""
+    if a.gff and len(df):
+        lk = gff_gene_lookup(a.gff)
+        res = [resolve(lk, g, gid) if (g or gid) else ("", "") for g, gid in zip(df["gene"], df["gene_id"])]
+        df["gene"] = [r[0] for r in res]
+        df["locus_tag"] = [r[1] for r in res]
     df.to_csv(a.out, sep="\t", index=False)
     if a.counts:
         cnt = Counter()

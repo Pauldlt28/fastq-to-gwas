@@ -52,10 +52,13 @@ rule annotate_variants:
 
 
 rule annotation_table:
-    input: "results/annotation/variants.annotated.vcf.gz"
+    input:
+        vcf="results/annotation/variants.annotated.vcf.gz",
+        gff="results/reference/annotation.gff3",
     output:
         table="results/annotation/variant_annotations.tsv",
         counts="results/annotation/consequence_counts.tsv",
     conda: "../../environments/python.yaml"
     shell:
-        "python scripts/parse_snpeff.py --vcf {input} --out {output.table} --counts {output.counts}"
+        "python scripts/parse_snpeff.py --vcf {input.vcf} --gff {input.gff} "
+        "--out {output.table} --counts {output.counts}"
